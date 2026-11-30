@@ -10,24 +10,31 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 llm_model = None
 llm_tokenizer = None
 
-
 def get_llm(status_callback=None):
     global llm_model, llm_tokenizer
     if llm_model is not None and llm_tokenizer is not None:
         return llm_model, llm_tokenizer
 
     if status_callback:
-        status_callback("Loading Phi-3 model...")
+        status_callback("Loading local LLM (Qwen2.5-1.5B-Instruct)...")
 
-    model_name = "microsoft/Phi-3-mini-4k-instruct"
-    use_gpu = torch.cuda.is_available()
+    model_name = "Qwen/Qwen2.5-1.5B-Instruct"
+
+    if torch.cuda.is_available():
+        device = "cuda"
+        dtype = torch.float16
+    elif torch.backends.mps.is_available():
+        device = "mps"
+        dtype = torch.float16
+    else:
+        device = "cpu"
+        dtype = torch.float32
 
     llm_tokenizer = AutoTokenizer.from_pretrained(model_name)
     llm_model = AutoModelForCausalLM.from_pretrained(
         model_name,
-        device_map="auto" if use_gpu else None,
-        torch_dtype=torch.float16 if use_gpu else torch.float32,
-    )
+        torch_dtype=dtype,
+    ).to(device)
     llm_model.eval()
     return llm_model, llm_tokenizer
 
