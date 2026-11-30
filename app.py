@@ -1,4 +1,4 @@
-# Main GUI for CS 4200 project: connects data loading, neural network, LLM sentiment, and trade planner
+# Main GUI: connects data loading, neural network, LLM sentiment, and trade planner
 
 from collections import deque
 from enum import Enum
