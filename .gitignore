@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Local project dependencies and OS/editor files
+work/nn-deps/
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
