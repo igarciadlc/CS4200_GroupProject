@@ -4,43 +4,48 @@ import json
 from math import floor
 import pandas as pd
 import torch
-from transformers import AutoModelForCausalLM, AutoTokenizer, pipeline
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
-# Keep the loaded pipeline cached so we don't reload the model every run
-llm_pipe = None
+# Keep the loaded model and tokenizer cached so we don't reload them every run
+llm_model = None
+llm_tokenizer = None
 
 
-def get_llm_pipeline(status_callback=None):
-    global llm_pipe
-    if llm_pipe is not None:
-        return llm_pipe
+def get_llm(status_callback=None):
+    global llm_model, llm_tokenizer
+    if llm_model is not None and llm_tokenizer is not None:
+        return llm_model, llm_tokenizer
 
     if status_callback:
-        status_callback("Loading Phi-3 model (this takes a minute the first time)...")
+        status_callback("Loading Phi-3 model...")
 
     model_name = "microsoft/Phi-3-mini-4k-instruct"
     use_gpu = torch.cuda.is_available()
 
-    model = AutoModelForCausalLM.from_pretrained(
+    llm_tokenizer = AutoTokenizer.from_pretrained(model_name)
+    llm_model = AutoModelForCausalLM.from_pretrained(
         model_name,
         device_map="auto" if use_gpu else None,
         torch_dtype=torch.float16 if use_gpu else torch.float32,
-        trust_remote_code=True,
     )
-    tokenizer = AutoTokenizer.from_pretrained(model_name)
-    llm_pipe = pipeline("text-generation", model=model, tokenizer=tokenizer)
-    return llm_pipe
+    llm_model.eval()
+    return llm_model, llm_tokenizer
 
 
 def query_llm(messages, max_tokens=256, status_callback=None):
-    pipe = get_llm_pipeline(status_callback)
-    generation_args = {
-        "max_new_tokens": max_tokens,
-        "return_full_text": False,
-        "do_sample": False,
-    }
-    output = pipe(messages, **generation_args)
-    return output[0]["generated_text"].strip()
+    model, tokenizer = get_llm(status_callback)
+    prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    inputs = tokenizer(prompt, return_tensors="pt").to(model.device)
+
+    with torch.no_grad():
+        output_ids = model.generate(
+            **inputs,
+            max_new_tokens=max_tokens,
+            do_sample=False,
+        )
+
+    new_tokens = output_ids[0][inputs["input_ids"].shape[1]:]
+    return tokenizer.decode(new_tokens, skip_special_tokens=True).strip()
 
 
 def load_news(file_path):
