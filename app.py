@@ -1,4 +1,4 @@
-# Main GUI: connects data loading, neural network, LLM sentiment, and trade planner
+# Main GUI: connects data loading, neural network, LLM sentiment, and BFS trade planner
 
 from collections import deque
 from enum import Enum
@@ -13,7 +13,7 @@ from pipeline import Config, run_pipeline
 from llm_advisor import load_news, build_ranked_portfolio, explain_trade_plan
 
 
-#Trade Planner classes & BFS from Assignment 1 (PlannerGUI.py)
+# --- Trade Planner classes & BFS search ---
 
 class Portfolio:
     def __init__(self, cash, shares):
@@ -155,13 +155,37 @@ def find_plan(start, target_holdings, stocks, fee, lot_sizes=(1, 10, 100), toler
     return SearchResult(False, [], "No legal plan found.")
 
 
-# Global state for loaded datasets 
+# --- Helper to build scrollable text widgets ---
+
+def make_scrollable_text(parent):
+    frame = ttk.Frame(parent)
+    frame.pack(fill="both", expand=True)
+    text = tk.Text(frame, wrap="word", padx=8, pady=6)
+    scroll = ttk.Scrollbar(frame, orient="vertical", command=text.yview)
+    text.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right", fill="y")
+    text.pack(side="left", fill="both", expand=True)
+    return text
+
+
+# --- Global state ---
 prices_df = None
 news_df = None
 
 
 def set_status(msg):
-    root.after(0, lambda: status_var.set(msg))
+    root.after(0, lambda m=msg: status_var.set(m))
+
+
+def set_running(is_running):
+    def _update():
+        if is_running:
+            run_btn.config(state="disabled")
+            progress.start(12)
+        else:
+            progress.stop()
+            run_btn.config(state="normal")
+    root.after(0, _update)
 
 
 def load_prices_clicked():
@@ -196,32 +220,52 @@ def load_news_clicked():
         messagebox.showerror("Error loading news", str(error))
 
 
+def parse_and_validate_inputs():
+    hidden_layers = tuple(int(x.strip()) for x in hidden_var.get().split(",") if x.strip())
+    if not hidden_layers or any(h <= 0 for h in hidden_layers):
+        raise ValueError("Hidden layers must be positive integers separated by commas (e.g., 32,16).")
+
+    lr = float(lr_var.get())
+    epochs = int(epochs_var.get())
+    sent_weight = float(weight_var.get())
+    top_n = int(top_n_var.get())
+    cash = float(cash_var.get())
+    fee = float(fee_var.get())
+    tolerance = float(tol_var.get())
+
+    if lr <= 0 or epochs < 1:
+        raise ValueError("Learning rate must be > 0 and epochs must be >= 1.")
+    if top_n < 1 or cash < 0 or fee < 0 or tolerance < 0:
+        raise ValueError("Top N must be >= 1, and cash/fee/tolerance cannot be negative.")
+
+    cfg = Config(
+        validation_start=val_start_var.get().strip(),
+        test_start=test_start_var.get().strip(),
+        hidden=hidden_layers,
+        learning_rate=lr,
+        epochs=epochs,
+    )
+    return cfg, sent_weight, top_n, cash, fee, tolerance, llm_on_var.get(), explain_on_var.get()
+
+
 def run_clicked():
     if prices_df is None:
         messagebox.showwarning("Missing prices", "Load a price history CSV first.")
         return
-    run_btn.config(state="disabled")
-    t = threading.Thread(target=run_pipeline_worker, daemon=True)
+    try:
+        params = parse_and_validate_inputs()
+    except ValueError as error:
+        messagebox.showerror("Invalid input", str(error))
+        return
+
+    set_running(True)
+    t = threading.Thread(target=run_pipeline_worker, args=(params,), daemon=True)
     t.start()
 
 
-def run_pipeline_worker():
+def run_pipeline_worker(params):
     try:
-        hidden_layers = tuple(int(x.strip()) for x in hidden_var.get().split(",") if x.strip())
-        cfg = Config(
-            validation_start=val_start_var.get().strip(),
-            test_start=test_start_var.get().strip(),
-            hidden=hidden_layers,
-            learning_rate=float(lr_var.get()),
-            epochs=int(epochs_var.get()),
-        )
-        sent_weight = float(weight_var.get())
-        top_n = int(top_n_var.get())
-        cash = float(cash_var.get())
-        fee = float(fee_var.get())
-        tolerance = float(tol_var.get())
-        use_llm = llm_on_var.get()
-        do_explain = explain_on_var.get()
+        cfg, sent_weight, top_n, cash, fee, tolerance, use_llm, do_explain = params
 
         # Stages 1-6: features, splits, normalization, neural net, evaluation
         set_status("Running ML pipeline (Stages 1-6)...")
@@ -240,7 +284,7 @@ def run_pipeline_worker():
             status_callback=set_status,
         )
 
-        # Stage 9: BFS trade planner from Assignment 1
+        # Stage 9: BFS trade planner
         set_status("Running BFS trade planner (Stage 9)...")
         stocks = {}
         goal_shares = {}
@@ -289,13 +333,17 @@ def run_pipeline_worker():
             set_status("Writing plain-English explanation (Stage 10)...")
             explanation, raw_prompt = explain_trade_plan(plan_summary, status_callback=set_status)
 
-        root.after(0, lambda: show_results(report, ml_out["history"], ranked_df, plan_summary, explanation, raw_prompt))
+        root.after(
+            0,
+            lambda: show_results(report, ml_out["history"], ranked_df, plan_summary, explanation, raw_prompt),
+        )
         set_status("Finished all stages.")
     except Exception as error:
-        root.after(0, lambda: messagebox.showerror("Error", str(error)))
-        set_status(f"Error: {error}")
+        err_msg = str(error)
+        root.after(0, lambda m=err_msg: messagebox.showerror("Error", m))
+        set_status(f"Error: {err_msg}")
     finally:
-        root.after(0, lambda: run_btn.config(state="normal"))
+        set_running(False)
 
 
 def show_results(report, history_df, ranked_df, plan_summary, explanation, raw_prompt):
@@ -365,7 +413,11 @@ def show_results(report, history_df, ranked_df, plan_summary, explanation, raw_p
 # --- Tkinter GUI layout ---
 root = tk.Tk()
 root.title("CS 4200 - Stock Predictor & Trade Planner")
-root.geometry("1100x800")
+root.geometry("1120x820")
+
+style = ttk.Style(root)
+if "clam" in style.theme_names():
+    style.theme_use("clam")
 
 top_frame = ttk.Frame(root, padding=10)
 top_frame.pack(fill="x")
@@ -425,37 +477,45 @@ for col, (label, var, width) in enumerate(row2_inputs):
 run_btn = ttk.Button(top_frame, text="Run Pipeline", command=run_clicked)
 run_btn.grid(row=2, column=5, padx=8, pady=4, sticky="e")
 
+status_frame = ttk.Frame(root, padding=(12, 2))
+status_frame.pack(fill="x")
 status_var = tk.StringVar(value="Load a price CSV and news file to start.")
-ttk.Label(root, textvariable=status_var).pack(fill="x", padx=12)
+ttk.Label(status_frame, textvariable=status_var).pack(side="left", fill="x", expand=True)
+progress = ttk.Progressbar(status_frame, mode="indeterminate", length=180)
+progress.pack(side="right", padx=(8, 0))
 
 notebook = ttk.Notebook(root)
 notebook.pack(fill="both", expand=True, padx=10, pady=8)
 
 tab1 = ttk.Frame(notebook, padding=8)
 notebook.add(tab1, text="1-4: Data & Splits")
-data_box = tk.Text(tab1, wrap="word")
-data_box.pack(fill="both", expand=True)
+data_box = make_scrollable_text(tab1)
 
 tab2 = ttk.Frame(notebook, padding=8)
 notebook.add(tab2, text="5-6: NN & Evaluation")
-ml_box = tk.Text(tab2, wrap="word")
-ml_box.pack(fill="both", expand=True)
+ml_box = make_scrollable_text(tab2)
 
 tab3 = ttk.Frame(notebook, padding=8)
 notebook.add(tab3, text="7-8: Sentiment & Ranking")
+table_frame = ttk.Frame(tab3)
+table_frame.pack(fill="both", expand=True)
 cols = ("symbol", "price", "pred", "sent", "score", "shares", "cash", "reason")
-rank_table = ttk.Treeview(tab3, columns=cols, show="headings", height=16)
+rank_table = ttk.Treeview(table_frame, columns=cols, show="headings", height=16)
 headings = ("Ticker", "Price ($)", "Pred Return", "Sentiment", "Final Score", "Target Shares", "Allocated ($)", "Reason")
 col_widths = (70, 80, 95, 80, 90, 95, 95, 420)
 for c, h, w in zip(cols, headings, col_widths):
     rank_table.heading(c, text=h)
     rank_table.column(c, width=w, anchor="w" if c == "reason" else "center")
-rank_table.pack(fill="both", expand=True)
+y_scroll = ttk.Scrollbar(table_frame, orient="vertical", command=rank_table.yview)
+x_scroll = ttk.Scrollbar(table_frame, orient="horizontal", command=rank_table.xview)
+rank_table.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+y_scroll.pack(side="right", fill="y")
+x_scroll.pack(side="bottom", fill="x")
+rank_table.pack(side="left", fill="both", expand=True)
 
 tab4 = ttk.Frame(notebook, padding=8)
 notebook.add(tab4, text="9: Trade Plan")
-plan_box = tk.Text(tab4, wrap="word")
-plan_box.pack(fill="both", expand=True)
+plan_box = make_scrollable_text(tab4)
 
 tab5 = ttk.Frame(notebook, padding=8)
 notebook.add(tab5, text="10: LLM Explanation")
@@ -467,9 +527,7 @@ right_frame = ttk.LabelFrame(pane, text="Raw Prompt Sent", padding=6)
 pane.add(left_frame, weight=1)
 pane.add(right_frame, weight=1)
 
-explain_box = tk.Text(left_frame, wrap="word")
-explain_box.pack(fill="both", expand=True)
-prompt_box = tk.Text(right_frame, wrap="word")
-prompt_box.pack(fill="both", expand=True)
+explain_box = make_scrollable_text(left_frame)
+prompt_box = make_scrollable_text(right_frame)
 
 root.mainloop()
