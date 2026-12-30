@@ -31,9 +31,7 @@ ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("dark-blue")
 
 
-# =====================================================================
 # Core Trade Planner Classes & BFS Search (unchanged logic)
-# =====================================================================
 
 class Portfolio:
     def __init__(self, cash, shares):
@@ -193,9 +191,7 @@ def plan_from_inputs(start_cash, fee, rows, tolerance_percent=0):
     return find_plan(start, target_shares, stocks, float(fee), tolerance_percent=float(tolerance_percent))
 
 
-# =====================================================================
-# Modern Dark-Mode GUI Application
-# =====================================================================
+#Dark Mode GUI Application
 
 class TradePlannerApp(ctk.CTk):
     def __init__(self):
@@ -501,7 +497,7 @@ class TradePlannerApp(ctk.CTk):
                 text_color=TEXT_SECONDARY,
             ).pack(anchor="w", padx=12, pady=(0, 10))
 
-    # --- Actions ---
+    #Actions
 
     def run_clicked(self):
         try:
