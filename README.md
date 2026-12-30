@@ -1,9 +1,8 @@
 # CS4200_GroupProject — Stock Predictor & Trade Planner
 
-<img width="1273" height="846" alt="Trader Planner Screenshot" src="https://github.com/user-attachments/assets/dfc7b103-6081-4a81-960f-94dc759012b6" />
-
 An end-to-end portfolio planning desktop application that combines the trade-sequencing logic of **Assignment 1** (finding the cheapest/fewest-trade path between portfolios) with the target-portfolio selection of **Assignment 2** into a single application, upgraded with local LLM news sentiment scoring and plain-English trade plan explanations.
 
+<img width="1273" height="846" alt="Trader Planner Screenshot" src="https://github.com/user-attachments/assets/dfc7b103-6081-4a81-960f-94dc759012b6" />
 
 ## Features
 - **Neural Network Return Predictor (`pipeline.py`, `data.py`):** Feature engineering, chronological train/validation/test splits, training-only normalization, and evaluation against baselines.
